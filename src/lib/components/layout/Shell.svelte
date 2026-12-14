@@ -170,7 +170,7 @@
   // the pending write starts here either way. Browsers only show it once
   // the page has had a click or a key press.
   function handleBeforeUnload(e: BeforeUnloadEvent) {
-    if (!shouldAskBeforeLeaving()) return
+    if (!shouldAskBeforeLeaving() || !duckActions().isProfileLoaded) return
     void flushAutoSave()
     e.preventDefault()
   }

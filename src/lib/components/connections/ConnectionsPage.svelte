@@ -61,7 +61,7 @@
 </PageHeader>
 
 <PageBody>
-  <Panel title="Available connections" description="Every connection configured for this profile" padding="none">
+  <Panel title="Available connections" description="Every configured connection" padding="none">
     <div class="pt-3">
       <ConnectionsList
         {connections}

@@ -1,3 +1,26 @@
 {
-  "databases": []
+  "ui": {
+    "kiosk": true,
+    "hideConnections": true,
+    "hideSettings": false,
+    "hideBrain": false,
+    "hiddenColumns": ["emails_encrypted", "email_hmacs"],
+    "hiddenDatabases": ["memory"]
+  },
+  "defaultTable": {
+    "database": "data",
+    "schema": "main",
+    "table": "viewer",
+    "initialRows": 100
+  },
+  "databases": [
+    {
+      "name": "data",
+      "alias": "data",
+      "file": "https://duckdb-data.199478.xyz/viewer.parquet",
+      "table": "viewer",
+      "readOnly": true,
+      "autoLoad": true
+    }
+  ]
 }

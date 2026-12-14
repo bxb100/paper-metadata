@@ -14,6 +14,7 @@
     extensions: () => import('../settings/ExtensionsPage.svelte'),
     live: () => import('../collaboration/LiveSessionPage.svelte'),
     settings: () => import('../settings/SettingsPage.svelte'),
+    credits: () => import('../settings/CreditsPage.svelte'),
   }
 
   const route = $derived(getRoute())

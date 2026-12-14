@@ -12,12 +12,14 @@
   import * as toast from '../../stores/toast.svelte'
   import { formatNumber } from '../../utils/format'
   import { getDisplayType } from '../../utils/column-types'
+  import { getDefaultTable, isDefaultTableRef } from '@/lib/appConfig'
   import { qualifyTable } from '@/lib/sqlSanitize'
   import { formatSql } from '@/lib/editor/formatSql'
   import { buildFilteredQuery } from '@/lib/resultTable/filterSql'
-  import { resultToGrid } from '@/lib/resultTable/gridData'
-  import { runQuery } from '@/services/engine'
+  import { resultToGrid, slicePageResult } from '@/lib/resultTable/gridData'
+  import { runQuery, type DataSession } from '@/services/engine'
   import type { ColumnFilter, ResultSort } from '../../utils/result-filters'
+  import type { ColumnMeta } from '@/lib/types/query'
   import type { ColumnDistribution, ColumnStats, QueryResult } from '@/store/types'
 
   interface Props {
@@ -44,6 +46,11 @@
   const table = $derived(ref?.table ?? '')
   const qualified = $derived(qualifyTable(database, schema, table))
   const baseSql = $derived(`SELECT * FROM ${qualified}`)
+  const initialRowLimit = $derived.by(() => {
+    if (!isDefaultTableRef({ database, schema, table })) return null
+    const configured = getDefaultTable()?.initialRows
+    return configured && configured > 0 ? configured : null
+  })
 
   const sessionId = $derived(duck((s) => s.currentSession?.id ?? null))
   const catalogLoading = $derived(duck((s) => s.isLoadingDbTablesFetch))
@@ -59,6 +66,10 @@
 
   let view = $state<View>('data')
   let data = $state.raw<QueryResult | null>(null)
+  let dataMeta = $state.raw<ColumnMeta[] | null>(null)
+  let dataGridRows = $state.raw<unknown[][] | null>(null)
+  let hasMore = $state(false)
+  let loadingMore = $state(false)
   let description = $state.raw<QueryResult | null>(null)
   let stats = $state.raw<ColumnStats[] | null>(null)
   let distributions = $state<Record<string, ColumnDistribution | null>>({})
@@ -73,6 +84,10 @@
   function reset() {
     generation++
     data = null
+    dataMeta = null
+    dataGridRows = null
+    hasMore = false
+    loadingMore = false
     description = null
     stats = null
     distributions = {}
@@ -80,6 +95,28 @@
     busy = none()
     loaded = none()
     errors = {}
+  }
+
+  async function runPagedQuery(
+    session: DataSession,
+    sql: string,
+    label: string,
+    pageSize: number,
+    offset: number,
+  ): Promise<{ result: QueryResult; hasMore: boolean }> {
+    const pagedSql = `${sql} LIMIT ${pageSize + 1} OFFSET ${offset}`
+    const result = await runQuery(session, pagedSql, label, { maxRows: pageSize + 1 })
+    if (result.error) return { result, hasMore: false }
+    const page = slicePageResult(result.data, pageSize, result.truncated)
+    return {
+      result: {
+        ...result,
+        data: page.rows,
+        rowCount: page.rows.length,
+        truncated: page.hasMore,
+      },
+      hasMore: page.hasMore,
+    }
   }
 
   async function load(target: View) {
@@ -90,10 +127,27 @@
     delete errors[target]
     try {
       if (target === 'data') {
-        const result = await runQuery(session, baseSql, 'table data', { maxRows: duckActions().maxResultRows })
-        if (run !== generation) return
-        if (result.error) throw new Error(result.error)
-        data = result
+        const maxRows = duckActions().maxResultRows
+        if (initialRowLimit !== null) {
+          const pageSize = Math.min(initialRowLimit, maxRows)
+          const page = await runPagedQuery(session, baseSql, 'table data', pageSize, 0)
+          if (run !== generation) return
+          if (page.result.error) throw new Error(page.result.error)
+          const grid = resultToGrid(page.result)
+          data = page.result
+          dataMeta = grid.meta
+          dataGridRows = grid.data
+          hasMore = page.hasMore && page.result.rowCount < maxRows
+        } else {
+          const result = await runQuery(session, baseSql, 'table data', { maxRows })
+          if (run !== generation) return
+          if (result.error) throw new Error(result.error)
+          const grid = resultToGrid(result)
+          data = result
+          dataMeta = grid.meta
+          dataGridRows = grid.data
+          hasMore = false
+        }
       } else if (target === 'schema') {
         const result = await runQuery(session, `DESCRIBE ${qualified}`, 'table schema')
         if (run !== generation) return
@@ -137,15 +191,78 @@
     untrack(refresh)
   })
 
+  async function loadMore() {
+    const session = duckActions().currentSession
+    if (!session || loadingMore || busy.data || !hasMore || !data || !dataMeta || !dataGridRows || initialRowLimit === null) {
+      return
+    }
+    const maxRows = duckActions().maxResultRows
+    const remainingBudget = maxRows - data.data.length
+    if (remainingBudget <= 0) {
+      hasMore = false
+      return
+    }
+    const pageSize = Math.min(initialRowLimit, remainingBudget)
+    const offset = data.data.length
+    const run = generation
+    loadingMore = true
+    try {
+      const page = await runPagedQuery(session, baseSql, 'table data more', pageSize, offset)
+      if (run !== generation) return
+      if (page.result.error) {
+        toast.warning(`Could not load more rows: ${page.result.error.split('\n')[0]}`)
+        hasMore = false
+        return
+      }
+      const nextRows = [...data.data, ...page.result.data]
+      const nextGrid = resultToGrid(page.result)
+      const nextHasMore = page.hasMore && nextRows.length < maxRows
+      dataGridRows = [...dataGridRows, ...nextGrid.data]
+      data = {
+        ...data,
+        data: nextRows,
+        rowCount: nextRows.length,
+        truncated: nextHasMore,
+      }
+      hasMore = nextHasMore
+    } catch (error) {
+      if (run !== generation) return
+      toast.warning(`Could not load more rows: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      if (run === generation) loadingMore = false
+    }
+  }
+
   /**
    * Sorts and filters in DuckDB when the table has more rows than were
    * loaded, so the answer covers the whole table.
    */
-  async function requery(filters: ColumnFilter[], sort: ResultSort | null): Promise<QueryResult | null> {
+  async function requery(filters: ColumnFilter[], sort: ResultSort | null, offset = 0): Promise<QueryResult | null> {
     const session = duckActions().currentSession
-    if (!session || !data) return null
-    const wrapped = buildFilteredQuery(baseSql, resultToGrid(data).meta, filters, sort)
-    return runQuery(session, wrapped, 'table filter', { maxRows: duckActions().maxResultRows })
+    if (!session || !data || !dataMeta) return null
+    const wrapped = buildFilteredQuery(baseSql, dataMeta, filters, sort)
+    const maxRows = duckActions().maxResultRows
+    if (initialRowLimit !== null) {
+      const remainingBudget = maxRows - offset
+      if (remainingBudget <= 0) {
+        return {
+          columns: data.columns,
+          columnTypes: data.columnTypes,
+          data: [],
+          rowCount: 0,
+          durationMs: 0,
+          truncated: false,
+        }
+      }
+      const pageSize = Math.min(initialRowLimit, remainingBudget)
+      const page = await runPagedQuery(session, wrapped, 'table filter', pageSize, offset)
+      if (page.result.error) return page.result
+      return {
+        ...page.result,
+        truncated: page.hasMore && offset + page.result.rowCount < maxRows,
+      }
+    }
+    return runQuery(session, wrapped, 'table filter', { maxRows })
   }
 
   // One aggregate per column, asked for when its card scrolls into view.
@@ -182,7 +299,6 @@
     }
   }
 
-  const dataGrid = $derived(data ? resultToGrid(data) : null)
   const schemaGrid = $derived(description ? resultToGrid(description) : null)
 </script>
 
@@ -239,9 +355,14 @@
         {#if errors[view]}
           {@render failure(errors[view] ?? '')}
         {:else if view === 'data'}
-          {#if data && dataGrid}
+          {#if data && dataMeta && dataGridRows}
             <div class="flex h-full flex-col">
-              {#if data.truncated}
+              {#if initialRowLimit !== null && hasMore}
+                <div class="flex shrink-0 items-center gap-2 border-b border-edge-subtle px-3 py-1.5 text-xs text-fg-3">
+                  <Scissors size={12} class="shrink-0 text-warning" />
+                  Loaded {formatNumber(data.rowCount)} rows — scroll down to load more. Sorting and filtering still cover the whole table.
+                </div>
+              {:else if data.truncated}
                 <div class="flex shrink-0 items-center gap-2 border-b border-edge-subtle px-3 py-1.5 text-xs text-fg-3">
                   <Scissors size={12} class="shrink-0 text-warning" />
                   Showing the first {formatNumber(data.rowCount)} rows. Sorting and filtering still cover the whole table.
@@ -249,11 +370,14 @@
               {/if}
               <div class="min-h-0 flex-1">
                 <ResultGrid
-                  meta={dataGrid.meta}
-                  data={dataGrid.data}
+                  meta={dataMeta}
+                  data={dataGridRows}
                   rows={data.data}
                   durationMs={data.durationMs}
-                  requery={data.truncated ? requery : undefined}
+                  hasMore={hasMore}
+                  loadingMore={loadingMore}
+                  onloadmore={initialRowLimit !== null ? loadMore : undefined}
+                  requery={data.truncated || hasMore ? requery : undefined}
                 />
               </div>
             </div>

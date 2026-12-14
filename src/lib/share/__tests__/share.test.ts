@@ -104,7 +104,12 @@ describe("share codec", () => {
   });
 
   it("returns null for non-shareable tab types", () => {
-    const tab: EditorTab = { id: "h", title: "Home", type: "home", content: "" };
+    const tab: EditorTab = {
+      id: "t1",
+      title: "viewer",
+      type: "table",
+      content: { database: "memory", schema: "main", table: "viewer" },
+    };
     expect(tabToSharePayload(tab)).toBeNull();
   });
 });
@@ -189,7 +194,12 @@ describe("buildShareLinks", () => {
   });
 
   it("returns null for non-shareable tabs", async () => {
-    const tab: EditorTab = { id: "h", title: "Home", type: "home", content: "" };
+    const tab: EditorTab = {
+      id: "t1",
+      title: "viewer",
+      type: "table",
+      content: { database: "memory", schema: "main", table: "viewer" },
+    };
     expect(await buildShareLinks(tab)).toBeNull();
   });
 

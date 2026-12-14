@@ -55,7 +55,8 @@
     importerOpen = true
   }
 
-  const databases = $derived(duck((s) => s.databases))
+  const hiddenDatabases = new Set(ui.hiddenDatabases)
+  const databases = $derived(duck((s) => s.databases).filter((db) => !hiddenDatabases.has(db.name)))
   const loading = $derived(duck((s) => s.isLoadingDbTablesFetch))
   const fetchError = $derived(duck((s) => s.schemaFetchError))
   const collapsed = $derived(!drawer && (isExplorerCollapsed() || narrow))

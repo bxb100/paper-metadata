@@ -211,8 +211,7 @@ export interface MountedFolderInfo {
 // Editor & Chart Types
 //
 
-export type EditorTabType =
-  "sql" | "notebook" | "dashboard" | "table" | "home" | "connections" | "settings";
+export type EditorTabType = "sql" | "notebook" | "dashboard" | "table" | "connections" | "settings";
 
 /** What a `table` tab points at. The data itself is read when the tab opens. */
 export interface TableTabRef {

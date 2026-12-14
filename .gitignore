@@ -40,3 +40,6 @@ WORK_LOG.md
 
 # agent worktrees
 .claude/worktrees/
+
+# Local DuckDB databases
+*.duckdb

@@ -242,10 +242,11 @@ describe("LocalDuckSessionImpl — remote reads", () => {
     await materializeExecution(session.execute({ sql: "SELECT 1" }));
 
     const exec = engine.events.filter((e) => e.startsWith("exec1:"));
-    expect(exec.slice(0, 4)).toEqual([
+    expect(exec.slice(0, 5)).toEqual([
       "exec1:query:INSTALL httpfs",
       "exec1:query:LOAD httpfs",
       "exec1:query:SET builtin_httpfs = false",
+      "exec1:query:SET unsafe_disable_etag_checks = true",
       "exec1:start:SELECT 1",
     ]);
   });

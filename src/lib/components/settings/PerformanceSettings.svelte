@@ -1,16 +1,25 @@
 <script lang="ts">
   import { getSetting, setSetting } from '@/services/persistence/repositories/settingsRepository'
-  import { DEFAULT_DUCKDB_MEMORY_LIMIT_MB } from '@/store/slices/duckdbSlice'
-  import { RANGE_READS_SETTING, rangeReadsPreferred, setRangeReadsPreferred } from '@/services/duckdb/rangeReads'
+  import {
+    clampDuckdbMemoryLimitMb,
+    DEFAULT_DUCKDB_MEMORY_LIMIT_MB,
+    MAX_DUCKDB_MEMORY_LIMIT_MB,
+    MIN_DUCKDB_MEMORY_LIMIT_MB,
+    readLocalDuckdbPreference,
+    writeLocalDuckdbPreference,
+  } from '@/store/slices/duckdbSlice'
+  import {
+    RANGE_READS_SETTING,
+    rangeReadsPreferred,
+    saveLocalRangeReadsPreference,
+    setRangeReadsPreferred,
+  } from '@/services/duckdb/rangeReads'
   import { clampMaxResultRows, MAX_MAX_RESULT_ROWS, MIN_MAX_RESULT_ROWS } from '@/store/slices/querySlice'
   import Button from '../common/Button.svelte'
   import Input from '../common/Input.svelte'
   import FormField from '../common/FormField.svelte'
   import { duck, duckActions } from '../../stores/duck.svelte'
   import * as toast from '../../stores/toast.svelte'
-
-  const MIN_MEMORY_MB = 256
-  const MAX_MEMORY_MB = 16384
 
   const currentProfileId = $derived(duck((s) => s.currentProfileId))
   const storedMaxResultRows = $derived(duck((s) => s.maxResultRows))
@@ -21,12 +30,16 @@
   let maxResultRowsDraft = $state<number | null>(null)
   const maxResultRows = $derived(maxResultRowsDraft ?? storedMaxResultRows)
   let saving = $state(false)
-  // Loaded with the profile, before this page can open.
+  // Loaded at boot before this page can open.
   let rangeReads = $state(rangeReadsPreferred())
 
   $effect(() => {
     const profileId = currentProfileId
-    if (!profileId) return
+    if (!profileId) {
+      const localMemory = readLocalDuckdbPreference('memory_limit_mb')
+      if (localMemory !== null) memoryLimitMb = clampDuckdbMemoryLimitMb(localMemory)
+      return
+    }
     let cancelled = false
     void (async () => {
       try {
@@ -45,9 +58,13 @@
   })
 
   async function saveMemoryLimit() {
-    if (!currentProfileId) return
-    const clamped = Math.max(MIN_MEMORY_MB, Math.min(MAX_MEMORY_MB, Math.floor(memoryLimitMb || 0)))
+    const clamped = clampDuckdbMemoryLimitMb(memoryLimitMb || 0)
     memoryLimitMb = clamped
+    if (!currentProfileId) {
+      writeLocalDuckdbPreference('memory_limit_mb', clamped)
+      toast.success('Memory limit saved. Reload to apply.')
+      return
+    }
     saving = true
     try {
       await setSetting(currentProfileId, 'duckdb', 'memory_limit_mb', JSON.stringify(clamped))
@@ -63,7 +80,10 @@
     rangeReads = enabled
     // Each engine applies it before its next statement, no reload needed.
     setRangeReadsPreferred(enabled)
-    if (!currentProfileId) return
+    if (!currentProfileId) {
+      saveLocalRangeReadsPreference(enabled)
+      return
+    }
     try {
       await setSetting(currentProfileId, 'duckdb', RANGE_READS_SETTING, JSON.stringify(enabled))
     } catch {
@@ -77,7 +97,11 @@
     // Applied immediately. Unlike the memory limit, nothing in the engine
     // needs restarting for a JS-side row cap.
     duckActions().setMaxResultRows(clamped)
-    if (!currentProfileId) return
+    if (!currentProfileId) {
+      writeLocalDuckdbPreference('max_result_rows', clamped)
+      toast.success('Row limit saved')
+      return
+    }
     saving = true
     try {
       await setSetting(currentProfileId, 'duckdb', 'max_result_rows', JSON.stringify(clamped))
@@ -102,14 +126,14 @@
       <Input
         id="memory-limit"
         type="number"
-        min={MIN_MEMORY_MB}
-        max={MAX_MEMORY_MB}
+        min={MIN_DUCKDB_MEMORY_LIMIT_MB}
+        max={MAX_DUCKDB_MEMORY_LIMIT_MB}
         step={256}
         value={memoryLimitMb}
         class="max-w-[160px]"
         oninput={(e) => (memoryLimitMb = Number(e.currentTarget.value))}
       />
-      <Button size="md" variant="outline" disabled={saving || !currentProfileId} onclick={saveMemoryLimit}>Save</Button>
+      <Button size="md" variant="outline" disabled={saving} onclick={saveMemoryLimit}>Save</Button>
     </div>
   </FormField>
 

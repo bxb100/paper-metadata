@@ -10,11 +10,52 @@ import type { DuckStoreState, DuckdbSlice, ConnectionProvider } from "../types";
 import { localHandles, mergeConnections, toCurrentConnection } from "./connectionSlice";
 import { getSetting } from "@/services/persistence/repositories/settingsRepository";
 import { clampMaxResultRows, DEFAULT_MAX_RESULT_ROWS } from "./querySlice";
-import { loadAppConfig } from "@/lib/appConfig";
-import { loadRangeReadsPreference } from "@/services/duckdb/rangeReads";
+import { getDefaultTable, loadAppConfig } from "@/lib/appConfig";
+import {
+  loadLocalRangeReadsPreference,
+  loadRangeReadsPreference,
+} from "@/services/duckdb/rangeReads";
 import { toast } from "svelte-sonner";
 
 export const DEFAULT_DUCKDB_MEMORY_LIMIT_MB = 4096;
+export const MIN_DUCKDB_MEMORY_LIMIT_MB = 256;
+export const MAX_DUCKDB_MEMORY_LIMIT_MB = 16384;
+
+const LOCAL_PREF_KEYS = {
+  memory_limit_mb: "duck-ui-memory-limit-mb",
+  max_result_rows: "duck-ui-max-result-rows",
+} as const;
+
+export type LocalDuckdbPrefKey = keyof typeof LOCAL_PREF_KEYS;
+
+export function clampDuckdbMemoryLimitMb(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_DUCKDB_MEMORY_LIMIT_MB;
+  return Math.max(
+    MIN_DUCKDB_MEMORY_LIMIT_MB,
+    Math.min(MAX_DUCKDB_MEMORY_LIMIT_MB, Math.floor(value))
+  );
+}
+
+export function readLocalDuckdbPreference(key: LocalDuckdbPrefKey): number | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(LOCAL_PREF_KEYS[key]);
+    if (!raw) return null;
+    const parsed = Number(JSON.parse(raw));
+    return Number.isFinite(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLocalDuckdbPreference(key: LocalDuckdbPrefKey, value: number): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(LOCAL_PREF_KEYS[key], JSON.stringify(value));
+  } catch {
+    // Storage quota or privacy mode; ignore persistence failure.
+  }
+}
 
 export const createDuckdbSlice: StateCreator<DuckStoreState, [], [], DuckdbSlice> = (set, get) => ({
   db: null,
@@ -82,12 +123,20 @@ export const createDuckdbSlice: StateCreator<DuckStoreState, [], [], DuckdbSlice
     // Before any engine runs a statement: each applies it on its first one.
     const bootProfileId = get().currentProfileId;
     if (bootProfileId) await loadRangeReadsPreference(bootProfileId);
+    else loadLocalRangeReadsPreference();
 
     // The in-browser engine always boots, even when an external connection is
     // the one that ends up active: file import, deep links and parquet export
     // all need it, and it is what the app falls back to.
     const session = await openSession(builtInWasmConnection());
     const { connection } = requireLocalDuckSession(session).local;
+
+    if (Array.isArray(get().tabs) && get().tabs.length === 0) {
+      const defaultTable = getDefaultTable();
+      if (defaultTable && typeof get().openTableTab === "function") {
+        get().openTableTab(defaultTable.database, defaultTable.schema, defaultTable.table);
+      }
+    }
 
     set({
       ...localHandles(session),
@@ -115,9 +164,18 @@ export const createDuckdbSlice: StateCreator<DuckStoreState, [], [], DuckdbSlice
         const raw = await getSetting(profileId, "duckdb", "memory_limit_mb");
         if (raw) {
           const parsed = Number(JSON.parse(raw));
-          if (Number.isFinite(parsed) && parsed >= 256 && parsed <= 16384) {
+          if (
+            Number.isFinite(parsed) &&
+            parsed >= MIN_DUCKDB_MEMORY_LIMIT_MB &&
+            parsed <= MAX_DUCKDB_MEMORY_LIMIT_MB
+          ) {
             memoryLimitMb = Math.floor(parsed);
           }
+        }
+      } else {
+        const localMemory = readLocalDuckdbPreference("memory_limit_mb");
+        if (localMemory !== null) {
+          memoryLimitMb = clampDuckdbMemoryLimitMb(localMemory);
         }
       }
       await connection.query(`SET memory_limit='${memoryLimitMb}MB'`);
@@ -134,6 +192,11 @@ export const createDuckdbSlice: StateCreator<DuckStoreState, [], [], DuckdbSlice
         if (raw) {
           const parsed = Number(JSON.parse(raw));
           if (Number.isFinite(parsed)) maxResultRows = clampMaxResultRows(parsed);
+        }
+      } else {
+        const localMaxRows = readLocalDuckdbPreference("max_result_rows");
+        if (localMaxRows !== null) {
+          maxResultRows = clampMaxResultRows(localMaxRows);
         }
       }
       set({ maxResultRows });
@@ -194,6 +257,14 @@ export const createDuckdbSlice: StateCreator<DuckStoreState, [], [], DuckdbSlice
     } else {
       await get().fetchDatabasesAndTablesInfo();
     }
+
+    if (
+      Array.isArray(get().tabs) &&
+      get().tabs.length === 0 &&
+      typeof get().createTab === "function"
+    ) {
+      get().createTab("sql", "", "Query 1");
+    }
   },
 
   cleanup: async () => {
@@ -209,15 +280,9 @@ export const createDuckdbSlice: StateCreator<DuckStoreState, [], [], DuckdbSlice
         currentDatabase: "memory",
         error: null,
         queryHistory: [],
-        tabs: [
-          {
-            id: "home",
-            title: "Home",
-            type: "home",
-            content: "",
-          },
-        ],
-        activeTabId: "home",
+        tabs: [],
+        activeTabId: null,
+        otherPaneTabId: null,
         currentConnection: null,
       });
     }

@@ -4,12 +4,10 @@
   import AISettings from './AISettings.svelte'
   import GeneralSettings from './GeneralSettings.svelte'
   import PerformanceSettings from './PerformanceSettings.svelte'
-  import ProfileSettings from './ProfileSettings.svelte'
-  import ProjectTransfer from './ProjectTransfer.svelte'
   import { getSection } from '../../stores/router.svelte'
   import { sectionsFor } from '@/lib/routes'
 
-  const section = $derived(getSection() ?? 'profile')
+  const section = $derived(getSection() ?? 'general')
   const label = $derived(sectionsFor('settings').find((s) => s.id === section)?.label ?? '')
 </script>
 
@@ -17,16 +15,12 @@
 
 <PageBody>
   <div class="max-w-3xl">
-    {#if section === 'general'}
-      <GeneralSettings />
-    {:else if section === 'ai'}
+    {#if section === 'ai'}
       <AISettings />
     {:else if section === 'performance'}
       <PerformanceSettings />
-    {:else if section === 'project'}
-      <ProjectTransfer />
     {:else}
-      <ProfileSettings />
+      <GeneralSettings />
     {/if}
   </div>
 </PageBody>

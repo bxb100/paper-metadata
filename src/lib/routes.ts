@@ -1,4 +1,5 @@
 import {
+  Award,
   Bookmark,
   LayoutDashboard,
   Cable,
@@ -13,7 +14,14 @@ import {
 import { getUiConfig, type UiConfig } from "@/lib/appConfig";
 
 export type PageRoute =
-  "dashboards" | "saved-queries" | "history" | "connections" | "extensions" | "live" | "settings";
+  | "dashboards"
+  | "saved-queries"
+  | "history"
+  | "connections"
+  | "extensions"
+  | "live"
+  | "settings"
+  | "credits";
 export type Route = "workspace" | PageRoute;
 export type NavGroupId = "query" | "library" | "data" | "share" | "settings";
 
@@ -57,7 +65,7 @@ export const PAGE_ROUTES: Record<PageRoute, PageMeta> = {
   },
   connections: {
     label: "Connections",
-    description: "DuckDB servers and browser databases this profile can query",
+    description: "DuckDB servers and browser databases",
     icon: Cable,
     hiddenBy: "hideConnections",
   },
@@ -74,19 +82,23 @@ export const PAGE_ROUTES: Record<PageRoute, PageMeta> = {
   },
   settings: {
     label: "Settings",
-    description: "Profile, AI provider and engine preferences for this browser",
+    description: "AI provider and engine preferences for this browser",
     icon: Settings,
+    hiddenBy: "hideSettings",
+  },
+  credits: {
+    label: "Credits",
+    description: "Open-source acknowledgments and license",
+    icon: Award,
     hiddenBy: "hideSettings",
   },
 };
 
 export const PAGE_SECTIONS: Partial<Record<PageRoute, PageSection[]>> = {
   settings: [
-    { id: "profile", label: "Profile" },
     { id: "general", label: "General" },
     { id: "ai", label: "AI" },
     { id: "performance", label: "Performance" },
-    { id: "project", label: "Project" },
   ],
 };
 
@@ -100,7 +112,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   { id: "data", label: "Data", icon: Database, routes: ["connections", "extensions"] },
   { id: "share", label: "Share live", icon: Radio, routes: ["live"] },
-  { id: "settings", label: "Settings", icon: Settings, routes: ["settings"] },
+  { id: "settings", label: "Settings", icon: Settings, routes: ["settings", "credits"] },
 ];
 
 export const isPageRoute = (value: string | null): value is PageRoute =>

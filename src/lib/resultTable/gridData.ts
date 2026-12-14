@@ -34,6 +34,64 @@ export function gridToRows(meta: ColumnMeta[], data: unknown[][]): DataRow[] {
   });
 }
 
+export interface ProjectedGrid extends GridData {
+  indices: number[];
+}
+
+/**
+ * Picks which columns start hidden from the manifest config. Never hides every
+ * column — an explicit query for only a hidden column still displays it.
+ */
+export function resolveDefaultHiddenColumns(
+  meta: ColumnMeta[],
+  configuredHidden: readonly string[]
+): Set<string> {
+  if (configuredHidden.length === 0 || meta.length <= 1) return new Set();
+  const configured = new Set(configuredHidden);
+  const matched = meta.filter((col) => configured.has(col.name)).map((col) => col.name);
+  if (matched.length === 0 || matched.length >= meta.length) return new Set();
+  return new Set(matched);
+}
+
+/** Projects positional grid rows onto the columns not present in `hidden`. */
+export function projectVisibleGrid(
+  meta: ColumnMeta[],
+  data: unknown[][],
+  hidden: ReadonlySet<string>
+): ProjectedGrid {
+  const indices: number[] = [];
+  for (let i = 0; i < meta.length; i++) {
+    if (!hidden.has(meta[i].name)) indices.push(i);
+  }
+  if (indices.length === meta.length || indices.length === 0) {
+    return {
+      meta,
+      data,
+      indices: meta.map((_, i) => i),
+    };
+  }
+  return {
+    meta: indices.map((i) => meta[i]),
+    data: data.map((row) => indices.map((i) => row[i])),
+    indices,
+  };
+}
+
+/**
+ * Normalizes a `LIMIT pageSize + 1` probe query result into at most `pageSize`
+ * display rows and whether another page exists.
+ */
+export function slicePageResult<T>(
+  rows: T[],
+  pageSize: number,
+  truncated = false
+): { rows: T[]; hasMore: boolean } {
+  if (rows.length > pageSize) {
+    return { rows: rows.slice(0, pageSize), hasMore: true };
+  }
+  return { rows, hasMore: Boolean(truncated) };
+}
+
 function inferType(rows: DataRow[], name: string): string {
   for (const row of rows) {
     const value = row[name];

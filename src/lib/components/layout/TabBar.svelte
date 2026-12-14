@@ -8,13 +8,14 @@
 
 <script lang="ts">
   import {
-    X, Plus, Home, SquareTerminal, NotebookPen, LayoutDashboard, Table2, Columns2, PanelLeftClose,
+    X, Plus, SquareTerminal, NotebookPen, LayoutDashboard, Table2, Columns2, PanelLeftClose,
   } from 'lucide-svelte'
   import { tick } from 'svelte'
   import ContextMenu, { type ContextMenuItem } from '../common/ContextMenu.svelte'
   import { duck, duckActions } from '../../stores/duck.svelte'
   import { isMobile } from '../../stores/layout.svelte'
-  import { isHomeTab, isSplit, paneOf, visibleTabs, type Pane } from '@/store/tabPanes'
+  import { isDefaultTableRef } from '@/lib/appConfig'
+  import { isSplit, paneOf, visibleTabs, type Pane } from '@/store/tabPanes'
   import type { EditorTab, EditorTabType } from '@/store/types'
 
   interface Props {
@@ -24,8 +25,7 @@
 
   let { pane }: Props = $props()
 
-  const ICONS: Partial<Record<EditorTabType, typeof Home>> = {
-    home: Home,
+  const ICONS: Partial<Record<EditorTabType, typeof SquareTerminal>> = {
     sql: SquareTerminal,
     notebook: NotebookPen,
     dashboard: LayoutDashboard,
@@ -70,6 +70,15 @@
     if (e.key === 'Escape') renamingId = null
   }
 
+  function isLockedTab(tab: EditorTab): boolean {
+    return (
+      allTabs.length <= 1 &&
+      tab.type === 'table' &&
+      typeof tab.content !== 'string' &&
+      isDefaultTableRef(tab.content)
+    )
+  }
+
   function closeOthers(tabId: string) {
     for (const t of allTabs) if (t.id !== tabId) duckActions().closeTab(t.id)
   }
@@ -82,7 +91,7 @@
 
   function openMenu(e: MouseEvent, tab: EditorTab) {
     e.preventDefault()
-    const home = isHomeTab(tab)
+    const locked = isLockedTab(tab)
     const items: ContextMenuItem[] = [
       { id: 'rename', label: 'Rename', disabled: !RENAMABLE.includes(tab.type), onSelect: () => startRename(tab) },
     ]
@@ -94,7 +103,6 @@
           label: split ? 'Move to other pane' : 'Split right',
           icon: Columns2,
           shortcut: '⌥S',
-          disabled: home,
           onSelect: () => duckActions().splitTab(tab.id),
         },
       )
@@ -102,7 +110,7 @@
     }
     items.push(
       { id: 'sep', separator: true },
-      { id: 'close', label: 'Close', shortcut: '⌥W', disabled: home, onSelect: () => duckActions().closeTab(tab.id) },
+      { id: 'close', label: 'Close', shortcut: '⌥W', disabled: locked, onSelect: () => duckActions().closeTab(tab.id) },
       { id: 'close-others', label: 'Close others', disabled: allTabs.length < 2, onSelect: () => closeOthers(tab.id) },
       { id: 'close-all', label: 'Close all', onSelect: () => duckActions().closeAllTabs() },
     )
@@ -114,7 +122,7 @@
   }
 
   function onDragStart(e: DragEvent, tab: EditorTab) {
-    if (isHomeTab(tab) || !e.dataTransfer) {
+    if (!e.dataTransfer) {
       e.preventDefault()
       return
     }
@@ -171,7 +179,7 @@
   }
 
   function onAuxClick(e: MouseEvent, tab: EditorTab) {
-    if (e.button === 1) {
+    if (e.button === 1 && !isLockedTab(tab)) {
       e.preventDefault()
       duckActions().closeTab(tab.id)
     }
@@ -192,10 +200,9 @@
       {@const Icon = ICONS[tab.type] ?? SquareTerminal}
       {@const shown = tab.id === shownTabId}
       {@const focused = tab.id === activeTabId}
-      {@const home = isHomeTab(tab)}
+      {@const locked = isLockedTab(tab)}
       <div
-        class="group relative flex min-w-0 shrink-0 items-center gap-1.5 border-r border-edge-subtle text-xs transition-colors
-          {home ? 'w-10 justify-center' : 'max-w-[220px] pl-3 pr-1.5'}
+        class="group relative flex min-w-0 max-w-[220px] shrink-0 items-center gap-1.5 border-r border-edge-subtle pl-3 pr-1.5 text-xs transition-colors
           {shown ? 'bg-canvas text-fg' : 'text-fg-3 hover:bg-hover hover:text-fg'}
           {dragId === tab.id ? 'opacity-40' : ''}
           {dropId === tab.id && dragId !== tab.id ? 'bg-accent-soft' : ''}"
@@ -204,8 +211,7 @@
         tabindex={shown ? 0 : -1}
         aria-selected={shown}
         aria-label={tab.title}
-        title={home ? tab.title : undefined}
-        draggable={!home && renamingId !== tab.id}
+        draggable={renamingId !== tab.id}
         onclick={() => duckActions().setActiveTab(tab.id)}
         onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && duckActions().setActiveTab(tab.id)}
         ondblclick={() => startRename(tab)}
@@ -217,24 +223,23 @@
         ondragend={onDragEnd}
       >
         <Icon size={13} class="shrink-0 {focused ? 'text-accent' : ''}" />
-        <!-- Home is pinned: the icon is all it needs, and it cannot be closed. -->
-        {#if !home}
-          {#if renamingId === tab.id}
-            <input
-              bind:this={renameEl}
-              bind:value={renameValue}
-              class="h-6 w-32 rounded-sm border border-accent bg-surface px-1 text-xs text-fg focus:outline-none"
-              aria-label="Tab name"
-              onblur={commitRename}
-              onkeydown={onRenameKey}
-              onclick={(e) => e.stopPropagation()}
-            />
-          {:else}
-            <span class="truncate">{tab.title}</span>
-          {/if}
-          {#if isRunning(tab.id)}
-            <span class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent" role="img" aria-label="Running"></span>
-          {/if}
+        {#if renamingId === tab.id}
+          <input
+            bind:this={renameEl}
+            bind:value={renameValue}
+            class="h-6 w-32 rounded-sm border border-accent bg-surface px-1 text-xs text-fg focus:outline-none"
+            aria-label="Tab name"
+            onblur={commitRename}
+            onkeydown={onRenameKey}
+            onclick={(e) => e.stopPropagation()}
+          />
+        {:else}
+          <span class="truncate">{tab.title}</span>
+        {/if}
+        {#if isRunning(tab.id)}
+          <span class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent" role="img" aria-label="Running"></span>
+        {/if}
+        {#if !locked}
           <button
             class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-fg-4 opacity-0 hover:bg-active hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 {shown ? 'opacity-100' : ''}"
             onclick={(e) => { e.stopPropagation(); duckActions().closeTab(tab.id) }}

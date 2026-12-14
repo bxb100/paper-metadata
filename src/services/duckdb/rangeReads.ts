@@ -24,6 +24,7 @@ export const rangeReadsPreferred = (): boolean => preferred;
 
 /** Settings key, under the "duckdb" category. */
 export const RANGE_READS_SETTING = "range_reads";
+export const RANGE_READS_STORAGE_KEY = "duck-ui-range-reads";
 
 /** Reads a profile's preference. On unless it was turned off. */
 export async function loadRangeReadsPreference(profileId: string): Promise<void> {
@@ -32,6 +33,27 @@ export async function loadRangeReadsPreference(profileId: string): Promise<void>
     setRangeReadsPreferred(raw === null || JSON.parse(raw) !== false);
   } catch {
     setRangeReadsPreferred(true);
+  }
+}
+
+/** Reads the browser-local range-reads preference when no profile is active. */
+export function loadLocalRangeReadsPreference(): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    const raw = localStorage.getItem(RANGE_READS_STORAGE_KEY);
+    setRangeReadsPreferred(raw === null || JSON.parse(raw) !== false);
+  } catch {
+    setRangeReadsPreferred(true);
+  }
+}
+
+/** Saves the browser-local range-reads preference when no profile is active. */
+export function saveLocalRangeReadsPreference(enabled: boolean): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(RANGE_READS_STORAGE_KEY, JSON.stringify(enabled));
+  } catch {
+    // Storage quota or privacy mode; keep in-memory setting.
   }
 }
 
@@ -58,6 +80,9 @@ export async function applyRangeReads(
     await connection.query("INSTALL httpfs");
     await connection.query("LOAD httpfs");
     await connection.query("SET builtin_httpfs = false");
+    // DuckDB-WASM's httpfs URL-encodes quotes in ETag values (`%22...%22`) when
+    // sending `If-Match`, causing S3/R2 servers to reject Range reads with 412.
+    await connection.query("SET unsafe_disable_etag_checks = true");
     return true;
   } catch (error) {
     console.warn("[DuckDB] httpfs unavailable, remote files are downloaded whole:", error);

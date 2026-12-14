@@ -8,8 +8,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * true and the branch was dead code.
  */
 
+const { mockGetDefaultTable } = vi.hoisted(() => ({
+  mockGetDefaultTable: vi.fn().mockReturnValue(null),
+}));
+
 vi.mock("@/lib/appConfig", () => ({
   loadAppConfig: vi.fn().mockResolvedValue(undefined),
+  getDefaultTable: mockGetDefaultTable,
 }));
 
 vi.mock("@/services/persistence/repositories/settingsRepository", () => ({
@@ -235,5 +240,33 @@ describe("duckdbSlice.initialize — ENV connection auto-connect", () => {
 
     expect(setCurrentConnection).not.toHaveBeenCalled();
     expect(fetchDatabasesAndTablesInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens defaultTable when tabs are empty and defaultTable is configured", async () => {
+    window.env = NO_ENV;
+    mockGetDefaultTable.mockReturnValueOnce({
+      database: "data",
+      schema: "main",
+      table: "viewer",
+    });
+    const openTableTab = vi.fn().mockReturnValue("tab-dv");
+    const createTab = vi.fn();
+    const fetchDatabasesAndTablesInfo = vi.fn().mockResolvedValue(undefined);
+
+    let state: Record<string, unknown> = {
+      currentProfileId: null,
+      tabs: [],
+    };
+    const set = (partial: unknown) => {
+      const next = typeof partial === "function" ? partial(state) : partial;
+      state = { ...state, ...next };
+    };
+    const get = () => ({ ...state, openTableTab, createTab, fetchDatabasesAndTablesInfo });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const slice = createDuckdbSlice(set as any, get as any, undefined as any);
+    await slice.initialize();
+
+    expect(openTableTab).toHaveBeenCalledWith("data", "main", "viewer");
   });
 });

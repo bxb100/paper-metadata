@@ -8,7 +8,7 @@ export const EXPLORER_DEFAULT_WIDTH = 300;
 const savedWidth = parseInt(localStorage.getItem(WIDTH_KEY) ?? "", 10);
 
 let explorerWidth = $state(Number.isNaN(savedWidth) ? EXPLORER_DEFAULT_WIDTH : savedWidth);
-let explorerCollapsed = $state(localStorage.getItem(COLLAPSED_KEY) === "true");
+let explorerCollapsed = $state(localStorage.getItem(COLLAPSED_KEY) !== "false");
 
 export function getExplorerWidth(): number {
   return explorerWidth;

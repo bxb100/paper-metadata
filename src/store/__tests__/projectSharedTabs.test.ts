@@ -60,10 +60,10 @@ describe("shared tab projection", () => {
     // The regression: a SQL tab opened during a session, before the editor had
     // registered it in the shared document, was dropped on the next update —
     // taking whatever had been typed into it.
-    const local = [localTab("home", "", "home"), localTab("fresh", "SELECT * FROM t")];
+    const local = [localTab("tbl", "", "table"), localTab("fresh", "SELECT * FROM t")];
     const { tabs } = project(local, [], "fresh");
 
-    expect(tabs.map((t) => t.id)).toEqual(["home", "fresh"]);
+    expect(tabs.map((t) => t.id)).toEqual(["tbl", "fresh"]);
     expect(tabs[1].content).toBe("SELECT * FROM t");
   });
 
@@ -113,10 +113,10 @@ describe("shared tab projection", () => {
 
   it("leaves non-editor tabs alone", () => {
     const { tabs } = project(
-      [localTab("home", "", "home"), localTab("settings", "", "settings")],
+      [localTab("tbl", "", "table"), localTab("settings", "", "settings")],
       [{ id: "x", title: "X", type: "sql", content: "" }],
-      "home"
+      "tbl"
     );
-    expect(tabs.map((t) => t.id)).toEqual(["home", "settings", "x"]);
+    expect(tabs.map((t) => t.id)).toEqual(["tbl", "settings", "x"]);
   });
 });

@@ -22,6 +22,7 @@
   const MIN_COL_WIDTH = 80
   const MAX_COL_WIDTH = 720
   const SAMPLE_ROWS = 160
+  const LOAD_MORE_THRESHOLD_PX = 280
 
   interface Props {
     meta: ColumnMeta[]
@@ -35,6 +36,8 @@
     onselectionchange?: (count: number) => void
     /** Offered as "Export" in the cell menu when given. */
     onexport?: () => void
+    /** Fires when scrolling near the bottom edge so callers can append more rows. */
+    onreachbottom?: () => void
     /** A summary per column, drawn under its name. */
     stats?: ColumnStats[]
     statsScope?: string
@@ -42,7 +45,7 @@
 
   let {
     meta, data, sortColumn = '', sortDir = 'asc', onsort, filters = [], onfilterchange,
-    onselectionchange, onexport, stats, statsScope,
+    onselectionchange, onexport, onreachbottom, stats, statsScope,
   }: Props = $props()
 
   let filterPopover = $state<{ column: string; x: number; y: number } | null>(null)
@@ -330,6 +333,10 @@
 
   function handleScroll() {
     scrollTop = container.scrollTop
+    if (onreachbottom && rowCount > 0) {
+      const remaining = container.scrollHeight - (container.scrollTop + container.clientHeight)
+      if (remaining <= LOAD_MORE_THRESHOLD_PX) onreachbottom()
+    }
   }
 
   function handleResize(index: number, width: number) {

@@ -140,15 +140,14 @@ export const createProfileSlice: StateCreator<DuckStoreState, [], [], ProfileSli
       try {
         // Tab types that no longer exist (the old Brain settings tab) are
         // dropped rather than rendered as a mystery blank.
-        const validTypes = new Set(["sql", "notebook", "dashboard", "table", "home"]);
+        const validTypes = new Set(["sql", "notebook", "dashboard", "table"]);
         const tabs = (JSON.parse(workspace.tabs) as EditorTab[]).filter((tab) =>
           validTypes.has(tab.type)
         );
         set({
           // Connections and Settings became pages, so a workspace saved while
           // one of them was the active tab points at a tab that is gone:
-          // the first tab takes over. Home is pinned since split view, so a
-          // workspace saved without it gets it back.
+          // the first tab takes over.
           ...restorePanes(tabs, workspace.active_tab_id),
           currentDatabase: workspace.current_database ?? "memory",
           // Picked up by the engine's initialize, which runs after this.

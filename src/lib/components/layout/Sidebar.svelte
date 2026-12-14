@@ -1,6 +1,5 @@
 <script lang="ts">
   import Button from '../common/Button.svelte'
-  import ProfileAvatar from '../profile/ProfileAvatar.svelte'
   import SessionIndicator from '../collaboration/SessionIndicator.svelte'
   import { duck } from '../../stores/duck.svelte'
   import { toggleTheme, getTheme } from '../../stores/theme.svelte'
@@ -11,7 +10,6 @@
   import { applyUpdate, isUpdateApplying, isUpdateAvailable } from '../../stores/update.svelte'
   import { isMobile, openDrawer } from '../../stores/layout.svelte'
 
-  const profile = $derived(duck((s) => s.currentProfile))
   const connection = $derived(duck((s) => s.currentConnection))
   const online = $derived(duck((s) => s.isInitialized && !s.error))
 
@@ -128,15 +126,4 @@
   <Button icon variant="ghost" size="sm" onclick={toggleTheme} title="Toggle theme" aria-label="Toggle theme">
     {#if getTheme() === 'dark'}<Sun size={15} />{:else}<Moon size={15} />{/if}
   </Button>
-
-  {#if profile && settingsGroup}
-    <button
-      class="{mobile ? 'hidden' : 'mt-1 inline-flex'} h-7 w-7 items-center justify-center rounded-md hover:bg-hover"
-      onclick={() => goTo('settings', 'profile')}
-      title={profile.name}
-      aria-label="Profile: {profile.name}"
-    >
-      <ProfileAvatar avatarEmoji={profile.avatarEmoji} size="sm" />
-    </button>
-  {/if}
 </nav>

@@ -1,6 +1,7 @@
 import * as duckdb from "@duckdb/duckdb-wasm";
 import { sqlEscapeString, sqlEscapeIdentifier } from "@/lib/sqlSanitize";
 import { loadAppConfig, getEmbeddedDatabases, type EmbeddedDatabase } from "@/lib/appConfig";
+import { applyRangeReads, rangeReadsPreferred } from "./rangeReads";
 import { validateConnection } from "./utils";
 
 const getRuntimeEnv = (): Partial<NonNullable<Window["env"]>> =>
@@ -201,12 +202,27 @@ export const initializeWasmConnection = async (): Promise<{
 const isConnectionString = (file: string): boolean =>
   /:\/\//.test(file) || /^(ducklake|s3|gcs|azure|az|r2|md|motherduck|https?):/i.test(file);
 
+const isParquetFile = (file: string): boolean => /\.parquet(?:$|[?#])/i.test(file);
+
+const deriveTableName = (dbConfig: EmbeddedDatabase): string => {
+  const explicit = dbConfig.table?.trim();
+  if (explicit) return explicit;
+  const stem = dbConfig.file
+    .split(/[?#]/)[0]
+    .split("/")
+    .pop()
+    ?.replace(/\.parquet$/i, "")
+    .replace(/[^a-zA-Z0-9_]/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return stem || "data";
+};
+
 /** Derives a safe, non-empty attach alias from an explicit alias, name, or file. */
 const deriveAlias = (dbConfig: EmbeddedDatabase): string => {
   const source = dbConfig.alias?.trim() || dbConfig.name?.trim() || dbConfig.file;
   const cleaned = source
     .replace(/^[a-z][a-z0-9+.-]*:/i, "") // strip a leading scheme (ducklake:, s3:)
-    .replace(/\.db$/i, "")
+    .replace(/\.(duck)?db$/i, "")
     .replace(/[^a-zA-Z0-9_]/g, "_")
     .replace(/^_+|_+$/g, "");
   return cleaned || "embedded_db";
@@ -249,7 +265,18 @@ export const loadEmbeddedDatabases = async (
 
     console.info(`Loading ${databases.length} embedded database(s)...`);
 
+    const autoDatabases = databases.filter((entry) => entry.autoLoad !== false);
+    if (autoDatabases.some((entry) => isConnectionString(entry.file))) {
+      try {
+        await connection.query(`SET enable_http_metadata_cache=true`);
+      } catch {
+        console.warn("[DuckDB] Failed to set enable_http_metadata_cache");
+      }
+      await applyRangeReads(connection, rangeReadsPreferred());
+    }
+
     const base = import.meta.env.BASE_URL ?? "/";
+    const attachedMemoryDbs = new Set<string>(["memory"]);
 
     for (const dbConfig of databases) {
       if (dbConfig.autoLoad === false) {
@@ -259,6 +286,34 @@ export const loadEmbeddedDatabases = async (
 
       try {
         const alias = deriveAlias(dbConfig);
+
+        if (isParquetFile(dbConfig.file)) {
+          if (!attachedMemoryDbs.has(alias)) {
+            await connection.query(`ATTACH ':memory:' AS ${sqlEscapeIdentifier(alias)}`);
+            attachedMemoryDbs.add(alias);
+          }
+          const sourcePath = dbConfig.file;
+          if (!isConnectionString(dbConfig.file)) {
+            console.info(`Loading embedded parquet: ${dbConfig.name}`);
+            const dbFileResponse = await fetch(`${base}databases/${dbConfig.file}`);
+            if (!dbFileResponse.ok) {
+              console.error(`Failed to fetch ${dbConfig.file}: ${dbFileResponse.statusText}`);
+              continue;
+            }
+            const buffer = new Uint8Array(await dbFileResponse.arrayBuffer());
+            await db.registerFileBuffer(dbConfig.file, buffer);
+          } else {
+            console.info(`Mounting remote parquet: ${dbConfig.name} (${dbConfig.file})`);
+          }
+          const tableName = deriveTableName(dbConfig);
+          await connection.query(
+            `CREATE OR REPLACE VIEW ${sqlEscapeIdentifier(alias)}."main".${sqlEscapeIdentifier(tableName)} AS SELECT * FROM read_parquet('${sqlEscapeString(sourcePath)}')`
+          );
+          console.info(
+            `Successfully mounted parquet ${dbConfig.name} as ${alias}.main.${tableName}`
+          );
+          continue;
+        }
 
         if (isConnectionString(dbConfig.file)) {
           // Attach the remote source directly. Remote sources default to read-only.

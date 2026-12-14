@@ -17,7 +17,8 @@
   let { search = '' }: Props = $props()
 
   const ui = getUiConfig()
-  const databases = $derived(duck((s) => s.databases))
+  const hiddenDatabases = new Set(ui.hiddenDatabases)
+  const databases = $derived(duck((s) => s.databases).filter((db) => !hiddenDatabases.has(db.name)))
 
   let expanded = $state<Record<string, boolean>>({})
   let menu = $state<{ x: number; y: number; items: ContextMenuItem[] } | null>(null)

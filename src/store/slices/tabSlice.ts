@@ -1,18 +1,10 @@
 import type { StateCreator } from "@/store/createStore";
 import { toast } from "svelte-sonner";
 import { generateUUID } from "@/lib/utils";
-import { isGatedTabHidden } from "@/lib/appConfig";
+import { getDefaultTable, isDefaultTableRef, isGatedTabHidden } from "@/lib/appConfig";
 import { isPageTabType, openPageFor } from "@/lib/pageNavigation";
 import { disposePythonKernel } from "@/services/python/kernel";
-import {
-  closeInPanes,
-  isHomeTab,
-  joinPanes,
-  moveToPane,
-  paneOf,
-  settlePanes,
-  splitToSide,
-} from "../tabPanes";
+import { closeInPanes, joinPanes, moveToPane, paneOf, settlePanes, splitToSide } from "../tabPanes";
 import type { DuckStoreState, TabSlice, EditorTab, NotebookCell, NotebookCellType } from "../types";
 
 function parseNotebookCells(tab: EditorTab): NotebookCell[] {
@@ -53,24 +45,42 @@ function updateNotebookContent(
   });
 }
 
+function isDefaultTableTab(tab: EditorTab): boolean {
+  return tab.type === "table" && typeof tab.content !== "string" && isDefaultTableRef(tab.content);
+}
+
+function createFallbackTab(): EditorTab {
+  const defaultTable = getDefaultTable();
+  if (defaultTable) {
+    return {
+      id: generateUUID(),
+      title: defaultTable.table,
+      type: "table",
+      content: {
+        database: defaultTable.database,
+        schema: defaultTable.schema,
+        table: defaultTable.table,
+      },
+    };
+  }
+  return {
+    id: generateUUID(),
+    title: "Query 1",
+    type: "sql",
+    content: "",
+  };
+}
+
 /** A new tab opens next to the one being worked in, and takes the focus. */
 function openInActivePane(state: DuckStoreState, tab: EditorTab) {
   const active = state.tabs.find((entry) => entry.id === state.activeTabId);
-  const placed: EditorTab =
-    active && paneOf(active) === "right" && !isHomeTab(tab) ? { ...tab, pane: "right" } : tab;
+  const placed: EditorTab = active && paneOf(active) === "right" ? { ...tab, pane: "right" } : tab;
   return settlePanes([...state.tabs, placed], placed.id, [state.activeTabId, state.otherPaneTabId]);
 }
 
 export const createTabSlice: StateCreator<DuckStoreState, [], [], TabSlice> = (set, get) => ({
-  tabs: [
-    {
-      id: "home",
-      title: "Home",
-      type: "home",
-      content: "",
-    },
-  ],
-  activeTabId: "home",
+  tabs: [],
+  activeTabId: null,
   otherPaneTabId: null,
 
   createTab: (type = "sql", content = "", title) => {
@@ -126,20 +136,16 @@ export const createTabSlice: StateCreator<DuckStoreState, [], [], TabSlice> = (s
 
   closeTab: (tabId) => {
     const tab = get().tabs.find((entry) => entry.id === tabId);
-    if (!tab || isHomeTab(tab)) return;
+    if (!tab) return;
+    // Keep a sole default table tab open without re-mounting it.
+    if (get().tabs.length === 1 && isDefaultTableTab(tab)) return;
     // A notebook's Python kernel dies with its tab.
     disposePythonKernel(tabId);
     set((state) => {
       const next = closeInPanes(state, tabId);
       if (next.tabs.length > 0) return next;
-      // Only reachable for a workspace that lost its Home tab.
-      const newTab: EditorTab = {
-        id: generateUUID(),
-        title: "Query 1",
-        type: "sql",
-        content: "",
-      };
-      return { tabs: [newTab], activeTabId: newTab.id, otherPaneTabId: null };
+      const fallback = createFallbackTab();
+      return { tabs: [fallback], activeTabId: fallback.id, otherPaneTabId: null };
     });
   },
 
@@ -201,8 +207,7 @@ export const createTabSlice: StateCreator<DuckStoreState, [], [], TabSlice> = (s
     set((state) => {
       const moved = state.tabs[oldIndex];
       const target = state.tabs[newIndex];
-      // Home keeps its place at the front.
-      if (!moved || !target || isHomeTab(moved) || isHomeTab(target)) return state;
+      if (!moved || !target) return state;
       const newTabs = [...state.tabs];
       const [movedTab] = newTabs.splice(oldIndex, 1);
       newTabs.splice(newIndex, 0, movedTab);
@@ -212,7 +217,18 @@ export const createTabSlice: StateCreator<DuckStoreState, [], [], TabSlice> = (s
 
   closeAllTabs: () => {
     try {
-      set((state) => settlePanes(state.tabs.filter(isHomeTab), null));
+      set((state) => {
+        const kept = state.tabs.find(isDefaultTableTab);
+        for (const tab of state.tabs) {
+          if (tab !== kept) disposePythonKernel(tab.id);
+        }
+        if (kept) {
+          const { pane: _pane, ...single } = kept;
+          return settlePanes([single], single.id);
+        }
+        const fallback = createFallbackTab();
+        return settlePanes([fallback], fallback.id);
+      });
       toast.success("All tabs closed successfully!");
     } catch (error: unknown) {
       toast.error(

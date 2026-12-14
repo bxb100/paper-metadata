@@ -69,6 +69,11 @@ export function goWorkspace(): void {
 }
 
 export function initRouter(): () => void {
+  const initialNext = read();
+  route = initialNext.route;
+  section = initialNext.section;
+  write(initialNext.route, initialNext.section, true);
+
   const onPopState = () => {
     const next = read();
     route = next.route;

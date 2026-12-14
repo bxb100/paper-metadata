@@ -20,9 +20,6 @@ export interface PaneState {
 
 export const paneOf = (tab: EditorTab): Pane => (tab.pane === "right" ? "right" : "left");
 
-/** Home is pinned: first in the left pane, never closed or moved. */
-export const isHomeTab = (tab: EditorTab): boolean => tab.type === "home";
-
 export const isSplit = (tabs: EditorTab[]): boolean => tabs.some((tab) => tab.pane === "right");
 
 const opposite = (pane: Pane): Pane => (pane === "left" ? "right" : "left");
@@ -66,9 +63,9 @@ export function visibleTabs(state: PaneState): Record<Pane, string | null> {
 }
 
 /**
- * Brings a tab list and its focus into a consistent state: Home first and
- * on the left, no right pane without a left one, an active tab that exists,
- * and for the other pane the first of `preferOther` that lives there.
+ * Brings a tab list and its focus into a consistent state: no right pane
+ * without a left one, an active tab that exists, and for the other pane the
+ * first of `preferOther` that lives there.
  */
 export function settlePanes(
   tabs: EditorTab[],
@@ -76,12 +73,6 @@ export function settlePanes(
   preferOther: (string | null | undefined)[] = []
 ): PaneState {
   let next = tabs;
-
-  const homeIndex = next.findIndex(isHomeTab);
-  if (homeIndex > 0 || (homeIndex === 0 && next[0].pane !== undefined)) {
-    const home = withoutPane(next[homeIndex]);
-    next = [home, ...next.filter((_, index) => index !== homeIndex)];
-  }
 
   // A right pane next to an empty left one is just one pane.
   if (isSplit(next) && inPane(next, "left").length === 0) next = next.map(withoutPane);
@@ -102,18 +93,15 @@ export function settlePanes(
   };
 }
 
-/** A saved tab list, as the workspace shows it: with Home, and settled. */
+/** Restores a saved tab list and settles pane state. */
 export function restorePanes(saved: EditorTab[], activeTabId: string | null): PaneState {
-  const tabs = saved.some(isHomeTab)
-    ? saved
-    : [{ id: "home", title: "Home", type: "home" as const, content: "" }, ...saved];
-  return settlePanes(tabs, activeTabId);
+  return settlePanes(saved, activeTabId);
 }
 
 /** Moves a tab into a pane, at the end, and focuses it. */
 export function moveToPane(state: PaneState, tabId: string, pane: Pane): PaneState {
   const tab = state.tabs.find((entry) => entry.id === tabId);
-  if (!tab || isHomeTab(tab)) return state;
+  if (!tab) return state;
   if (paneOf(tab) === pane) {
     return settlePanes(state.tabs, tabId, [state.activeTabId, state.otherPaneTabId]);
   }
@@ -139,10 +127,10 @@ export function moveToPane(state: PaneState, tabId: string, pane: Pane): PaneSta
  */
 export function splitToSide(state: PaneState, tabId: string, side: Pane): PaneState {
   const tab = state.tabs.find((entry) => entry.id === tabId);
-  if (!tab || isHomeTab(tab)) return state;
+  if (!tab) return state;
   if (isSplit(state.tabs) || side === "right") return moveToPane(state, tabId, side);
 
-  const others = state.tabs.filter((entry) => !isHomeTab(entry) && entry.id !== tabId);
+  const others = state.tabs.filter((entry) => entry.id !== tabId);
   if (others.length === 0) return state;
   const tabs = state.tabs.map((entry) =>
     others.includes(entry) ? { ...entry, pane: "right" as const } : entry
@@ -150,10 +138,10 @@ export function splitToSide(state: PaneState, tabId: string, side: Pane): PaneSt
   return settlePanes(tabs, tabId, [state.activeTabId]);
 }
 
-/** Closes a tab. Home stays. The pane shows the neighbour; an empty pane goes away. */
+/** Closes a tab. The pane shows the neighbour; an empty pane goes away. */
 export function closeInPanes(state: PaneState, tabId: string): PaneState {
   const tab = state.tabs.find((entry) => entry.id === tabId);
-  if (!tab || isHomeTab(tab)) return state;
+  if (!tab) return state;
 
   const neighbour = neighbourOf(state.tabs, tabId)?.id;
   const tabs = state.tabs.filter((entry) => entry.id !== tabId);

@@ -24,6 +24,8 @@ export interface EmbeddedDatabase {
   autoLoad?: boolean;
   /** Explicit attach alias. Defaults to a sanitized form of `name`/`file`. */
   alias?: string;
+  /** View/table name when `file` is a `.parquet` source. */
+  table?: string;
   /** Attach read-only. Defaults to true for connection strings, false for local files. */
   readOnly?: boolean;
   /** DuckLake data path, passed as `DATA_PATH '<value>'` in the ATTACH options. */
@@ -40,6 +42,10 @@ export interface UiConfigInput {
   hideBrain?: boolean;
   /** Hide destructive affordances (e.g. "Delete Table"). */
   readOnly?: boolean;
+  /** Column names hidden by default in result grids (users can re-enable them). */
+  hiddenColumns?: string[];
+  /** Database names hidden from the schema explorer tree. */
+  hiddenDatabases?: string[];
 }
 
 /** Resolved UI config with every flag concrete. */
@@ -50,12 +56,33 @@ export interface UiConfig {
   hideImport: boolean;
   hideBrain: boolean;
   readOnly: boolean;
+  hiddenColumns: string[];
+  hiddenDatabases: string[];
+}
+
+/** Table opened automatically when the workspace starts with no tabs. */
+export interface DefaultTableConfig {
+  database: string;
+  schema: string;
+  table: string;
+  initialRows?: number;
 }
 
 interface Manifest {
   databases?: EmbeddedDatabase[];
   ui?: UiConfigInput;
+  defaultTable?: {
+    database: string;
+    schema?: string;
+    table: string;
+    initialRows?: number;
+  };
 }
+
+const normalizeNameList = (input?: string[]): string[] =>
+  Array.isArray(input)
+    ? input.map((item) => (typeof item === "string" ? item.trim() : "")).filter(Boolean)
+    : [];
 
 /** When `kiosk` is on, each flag defaults to on unless the manifest overrides it. */
 const resolveUiConfig = (input?: UiConfigInput): UiConfig => {
@@ -68,12 +95,30 @@ const resolveUiConfig = (input?: UiConfigInput): UiConfig => {
     hideImport: withKioskDefault(input?.hideImport),
     hideBrain: withKioskDefault(input?.hideBrain),
     readOnly: withKioskDefault(input?.readOnly),
+    hiddenColumns: normalizeNameList(input?.hiddenColumns),
+    hiddenDatabases: normalizeNameList(input?.hiddenDatabases),
   };
+};
+
+const resolveDefaultTable = (input?: Manifest["defaultTable"]): DefaultTableConfig | null => {
+  const database = input?.database?.trim();
+  const table = input?.table?.trim();
+  if (!database || !table) return null;
+  const schema = input?.schema?.trim() || "main";
+  const rawInitial = input?.initialRows;
+  const initialRows =
+    typeof rawInitial === "number" && Number.isFinite(rawInitial) && rawInitial >= 1
+      ? Math.floor(rawInitial)
+      : undefined;
+  return initialRows !== undefined
+    ? { database, schema, table, initialRows }
+    : { database, schema, table };
 };
 
 let manifestPromise: Promise<Manifest> | null = null;
 let cachedDatabases: EmbeddedDatabase[] = [];
 let cachedUi: UiConfig = resolveUiConfig();
+let cachedDefaultTable: DefaultTableConfig | null = null;
 
 /**
  * Fetches and caches the manifest. Idempotent — subsequent calls reuse the
@@ -89,6 +134,7 @@ export const loadAppConfig = async (): Promise<void> => {
       .then((manifest) => {
         cachedDatabases = Array.isArray(manifest.databases) ? manifest.databases : [];
         cachedUi = resolveUiConfig(manifest.ui);
+        cachedDefaultTable = resolveDefaultTable(manifest.defaultTable);
         return manifest;
       });
   }
@@ -100,6 +146,23 @@ export const getEmbeddedDatabases = (): EmbeddedDatabase[] => cachedDatabases;
 
 /** Resolved UI/kiosk config. Returns defaults (kiosk off) until `loadAppConfig` resolves. */
 export const getUiConfig = (): UiConfig => cachedUi;
+
+/** Default table to open at startup, or null when unconfigured. */
+export const getDefaultTable = (): DefaultTableConfig | null => cachedDefaultTable;
+
+/** Whether a table tab reference matches the configured default table. */
+export const isDefaultTableRef = (ref: {
+  database?: string;
+  schema?: string;
+  table?: string;
+}): boolean => {
+  if (!cachedDefaultTable) return false;
+  return (
+    ref.database === cachedDefaultTable.database &&
+    (ref.schema || "main") === cachedDefaultTable.schema &&
+    ref.table === cachedDefaultTable.table
+  );
+};
 
 /**
  * Whether a workspace tab type is hidden by the current kiosk config. Shared by

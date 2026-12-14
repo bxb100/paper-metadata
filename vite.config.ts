@@ -63,10 +63,10 @@ export default defineConfig(({ mode }) => {
           "badge.svg",
         ],
         manifest: {
-          name: "Duck-UI",
-          short_name: "Duck-UI",
+          name: "Paper Metadata",
+          short_name: "Paper Metadata",
           description:
-            "DuckDB in your browser: SQL editor, notebooks, charts, and AI, fully local.",
+            "Browse and query academic paper metadata directly in your browser with DuckDB.",
           theme_color: "#000000",
           background_color: "#000000",
           display: "standalone",

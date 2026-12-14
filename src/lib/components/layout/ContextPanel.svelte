@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookOpen, ExternalLink, Star } from 'lucide-svelte'
+  import { ExternalLink, Star } from 'lucide-svelte'
   import ExplorerPanel from '../explorer/ExplorerPanel.svelte'
   import { getRoute, getSection, goTo, isOnWorkspace } from '../../stores/router.svelte'
   import { groupForRoute, PAGE_ROUTES, sectionsFor, visibleRoutes, type PageRoute } from '@/lib/routes'
@@ -66,23 +66,23 @@
 
       {#if group.id === 'settings'}
         <div class="mt-auto space-y-px border-t border-edge-subtle pt-2">
-          <a
+          <!-- <a
             class="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] text-fg-2 transition-colors hover:bg-hover hover:text-fg"
             href="https://docs.duckui.com/" target="_blank" rel="noopener noreferrer"
           >
             <BookOpen size={15} strokeWidth={1.75} class="shrink-0 text-fg-3" />
             <span class="truncate">Docs</span>
             <ExternalLink size={12} class="ml-auto text-fg-4" />
-          </a>
+          </a> -->
           <a
             class="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] text-fg-2 transition-colors hover:bg-hover hover:text-fg"
-            href="https://github.com/caioricciuti/duck-ui" target="_blank" rel="noopener noreferrer"
+            href="https://github.com/bxb100/paper-metadata" target="_blank" rel="noopener noreferrer"
           >
             <Star size={15} strokeWidth={1.75} class="shrink-0 text-fg-3" />
             <span class="truncate">GitHub</span>
             <ExternalLink size={12} class="ml-auto text-fg-4" />
           </a>
-          <p class="px-2 pt-1 font-mono text-[11px] text-fg-4">v{__DUCK_UI_VERSION__}</p>
+          <!-- <p class="px-2 pt-1 font-mono text-[11px] text-fg-4">v{__DUCK_UI_VERSION__}</p> -->
         </div>
       {/if}
     </nav>
